@@ -58,8 +58,8 @@ See [`Makefile`](Makefile) for build targets and options, and [`AGENTS.md`](AGEN
 
 ### Enable the input method
 
-1. Open **System Settings** > **Keyboard** > **Input Sources**.
-2. Click **Edit**, then **+**.
+1. Open **System Settings** > **Keyboard**.
+2. Under **Text Input**, click **Edit**, then click **+**.
 3. Search for **Unicorn** and click **Add**.
 
 ## Security and Privacy
