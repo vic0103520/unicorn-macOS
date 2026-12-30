@@ -21,6 +21,6 @@ Pure methods on `EngineState` compute display values without calling macOS APIs.
 
 - `.navigate(.up)` and `.navigate(.down)` call `candidatesWindow?.moveUp(nil)` and `candidatesWindow?.moveDown(nil)`.
 - `.navigate(.pageUp)` and `.navigate(.pageDown)` call `candidatesWindow?.moveLeft(nil)` and `candidatesWindow?.moveRight(nil)` (`InputMethodKit` maps left and right movement to page navigation in vertical panels).
-- Navigation actions do not emit `.sync` or push `selectedIndex` to `IMKCandidates`; the engine and panel advance independently on each navigation event.
-- Clicking a candidate invokes `InputController.candidateSelected(_:)`, which inserts the clicked string, hides the panel, and deactivates the engine (see [Mouse Selection](activation.md#mouse-selection)).
+- When a navigation key reaches the engine, the engine and panel move their selections independently. Navigation does not emit `.sync` or send `selectedIndex` to `IMKCandidates`.
+- The panel uses the `candidateSelected(_:)` callback for [final candidate selection](activation.md#final-candidate-selection), including selection with Enter.
 - Processing priority, paging formulas, and `1`–`9` selection rules are defined in [Engine Logic and State Transitions](engine.md).

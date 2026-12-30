@@ -2,6 +2,8 @@
 
 ## Event Translation and Pass-through
 
+`InputMethodKit` sends key events to the candidate panel first when it is visible. If the panel does not handle an event, `InputMethodKit` sends it to the controller.
+
 `InputController.handle(_:client:)` handles events in this order:
 
 1. Returns `false` if the event is `nil`, the engine fails to load from `keymap.json`, or `KeyCode(event:)` returns `nil`. Translation rejects non-`keyDown` events, Command or Control modifiers, and non-special keys with no `event.characters`. Shift and Option do not prevent translation.
@@ -23,6 +25,8 @@ A terminal engine commit resets state to inactive (`active = false`, `buffer = "
 
 ### Enter
 
+These rules apply when Enter reaches `Engine.processKey(keyCode:)`:
+
 - **Active, candidate selected:** Terminal commit of `committedPrefix + selectedCandidate`. Enter is consumed and no newline is inserted.
 - **Active, no candidate selected, nonempty `buffer`:** Terminal commit of `committedPrefix + buffer`. Enter is consumed and no newline is inserted.
 - **Active, no candidate selected, empty `buffer`:** Returns `[.reject]` without resetting state.
@@ -36,9 +40,9 @@ Character processing determines whether an input commits, stays active, or falls
 - **Remains active:** Non-leaf or multi-candidate trie step, soft commit (backslash with a selected candidate), and out-of-range `1`–`9` selection (`.reject`).
 - **Double backslash (`\\`):** In the bundled [`keymap.json`](../../unicorn/keymap.json), `\` is a root child with a single candidate (`"\\"`). Typing `\\` from inactive therefore hits the single-candidate leaf rule and commits `"\\"`. Without that keymap entry, the second `\` hits the no-candidate backslash fallback and commits `"\\\\"`.
 
-### Mouse Selection
+### Final Candidate Selection
 
-When `InputMethodKit` invokes `InputController.candidateSelected(_:)`, the controller inserts `candidateString.string` directly, hides the candidate panel, and calls `engine?.deactivate()`. This callback bypasses `Engine`'s terminal-commit path and does not prepend `committedPrefix`.
+When the panel finalizes a candidate, such as after Enter or a click, `InputMethodKit` calls `InputController.candidateSelected(_:)`. If a client is available, the controller inserts the candidate string without `committedPrefix`, hides the panel, and deactivates the engine.
 
 ### Escape
 

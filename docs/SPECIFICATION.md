@@ -10,18 +10,16 @@ Unicorn is a macOS input method written in Swift using a three-tier **Pure Core,
 2. **Presentation model (`EngineState`):** Pure methods that derive composition text, cursor selection range, candidate visibility, and candidate lists from state.
 3. **Framework shell (`InputController`):** `InputMethodKit` boundary that translates `NSEvent` into `KeyCode`, dispatches to `Engine`, and applies returned actions through `IMKTextInput` and `IMKCandidates`.
 
-Each key event follows the pipeline below. Most events produce one outcome; invalid-input fallback emits `.commit` followed by `.reject`.
+The diagram starts with events that reach `InputController`. See [Event Translation and Pass-through](specs/activation.md#event-translation-and-pass-through) for panel routing, event guards, and action handling.
 
 ```mermaid
 flowchart LR
-  A["NSEvent"] --> B["KeyCode"] --> C["Engine"] --> D["InputController"]
-  D --> E{"EngineAction"}
-  E -->|".sync"| F["Update marked text and candidate panel"]
-  E -->|".commit"| G["Insert final text and hide panel"]
-  E -->|".navigate"| H["Move candidate panel selection"]
-  E -->|".reject"| I["Return key event to macOS"]
-  G -. "invalid-input fallback" .-> I
+  A["NSEvent"] --> B["InputController: check and translate"]
+  B -->|"KeyCode"| C["Engine"]
+  C -->|"Ordered action list (may be empty)"| D["InputController: handle result"]
 ```
+
+For example, with the bundled keymap, a single `.chars("l ")` after activation returns `.sync`, `.commit`, then `.reject`.
 
 ## Specification Modules
 
