@@ -41,12 +41,14 @@ Release archives include [`install.sh`](../../install.sh). Before modifying the 
 3. Prints the SHA256 digest of `unicorn.app/Contents/MacOS/unicorn` when present (or prints a warning if missing).
 4. Prompts for confirmation (`y` or `yes`, case-insensitive); any other input exits with status `0` and makes no changes.
 
-After confirmation, the script:
+After confirmation, the script attempts these operations:
 
-1. Recursively removes `com.apple.quarantine` from the bundled `unicorn.app` (`xattr -rd`).
-2. Replaces `~/Library/Input Methods/unicorn.app`.
-3. Registers the installed app with Launch Services (`lsregister -f`).
-4. Terminates matching `unicorn.app` processes (`pkill -f unicorn.app || true`).
+1. Remove `com.apple.quarantine` recursively from the bundled `unicorn.app` (`xattr -rd`).
+2. Replace `~/Library/Input Methods/unicorn.app`.
+3. Register the app with Launch Services (`lsregister -f`).
+4. Terminate matching `unicorn.app` processes (`pkill -f unicorn.app || true`).
+
+The success message does not confirm installation. To check that Unicorn is available, [look for it in Input Sources](../../README.md#enable-the-input-method).
 
 Printing the digest locally is not independent verification; compare it against `checksum.txt` obtained from the release.
 

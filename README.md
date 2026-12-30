@@ -11,7 +11,7 @@ A visible candidate panel gets keys first. It can use Enter or `1`–`9` to inse
 - **1–9:** If the digit cannot continue the sequence, it commits the candidate at that position on the current nine-item page. If no candidate is there, the digit passes through and the composition stays active.
 - **Up / Down:** Moves candidate selection by one item.
 - **Left / Right:** Moves by candidate page.
-- **Backspace:** Undoes the previous composition step, or exits when nothing remains.
+- **Backspace:** Restores the most recent available snapshot. Unicorn keeps up to 100 snapshots. When none remain, Backspace deletes the last character of the current raw input. If that input is already empty, Backspace exits even if the composition still contains symbols.
 - **Backslash (`\`):** When `\` cannot continue the sequence and a candidate is selected, keeps that symbol in the composition and starts a new `\` sequence. With the bundled keymap, `\\` from inactive inserts a literal `\` and exits.
 - **Other characters:** If a character cannot extend an active sequence and does not invoke a special handler, Unicorn commits the composition using the selected candidate, first candidate, or typed sequence, in that order. It then passes the key to macOS.
 
@@ -37,13 +37,14 @@ Unicorn targets macOS 15.5. The published `v0.1.2` release contains an `arm64`-o
 
    `checksum.txt` covers only the main Unicorn executable, not `install.sh`, the rest of the app bundle, or the archive.
 
-4. Run the installer from the extracted directory:
+4. Run the installer from the extracted directory only if you trust both the release source and the installer:
 
    ```sh
    sh install.sh
    ```
 
 5. Read the security notice and confirm only if you accept the risks.
+6. Check that Unicorn appears when you [add an input source](#enable-the-input-method). The installer message does not confirm installation.
 
 ### Build and install from source
 
@@ -72,7 +73,7 @@ Builds produced by [`Makefile`](Makefile) and the published `v0.1.2` archive are
 
 The source is available in this [GitHub repository](https://github.com/vic0103520/unicorn-macOS). Checked-in entitlements do not request network access, and the current Swift source contains no network code.
 
-`install.sh` displays the binary's SHA256 digest and asks for confirmation before removing `com.apple.quarantine`, copying `unicorn.app` to `~/Library/Input Methods/`, and registering it with Launch Services. Printing the digest locally does not verify integrity on its own; compare it against `checksum.txt` downloaded from the release page. If macOS still blocks the app, leave it blocked unless you trust the download independently of the checksum match.
+`install.sh` displays the binary's SHA256 digest and asks for confirmation. If you confirm, it attempts to remove `com.apple.quarantine`, copy `unicorn.app` to `~/Library/Input Methods/`, and register it with Launch Services. Printing the digest locally does not verify integrity on its own; compare it against `checksum.txt` downloaded from the release page. If macOS still blocks the app, leave it blocked unless you trust the download independently of the checksum match.
 
 See [Security and Distribution](docs/specs/security_and_distribution.md) for signing, installer, integrity, and release details.
 
