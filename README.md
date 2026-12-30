@@ -4,22 +4,24 @@ Unicorn is a native macOS Unicode input method written in Swift with `InputMetho
 
 ## Features and Usage
 
-A visible candidate panel gets keys first. It can use Enter or `1`–`9` to insert just the chosen candidate. These rules apply to keys that reach the engine:
+Type `\` to start a composition. Try `\lambda` and press Enter to insert `λ`. Some sequences insert a symbol immediately. Type `\\` outside a composition to insert a literal `\`.
 
-- **Start a composition:** Type `\` while inactive. The sequence appears as marked text. Some sequences insert a symbol immediately. The panel opens when candidates remain available for selection. Outside a composition, other keys pass through to macOS.
-- **Enter:** If a candidate is selected or raw input remains, commits the composition without inserting a newline. Otherwise, Enter passes through without committing.
-- **1–9:** If the digit cannot continue the sequence, it commits the candidate at that position on the current nine-item page. If no candidate is there, the digit passes through and the composition stays active.
-- **Up / Down:** Moves candidate selection by one item.
-- **Left / Right:** Moves by candidate page.
-- **Backspace:** Restores the most recent available snapshot. Unicorn keeps up to 100 snapshots. When none remain, Backspace deletes the last character of the current raw input. If that input is already empty, Backspace exits even if the composition still contains symbols.
-- **Backslash (`\`):** When `\` cannot continue the sequence and a candidate is selected, keeps that symbol in the composition and starts a new `\` sequence. With the bundled keymap, `\\` from inactive inserts a literal `\` and exits.
-- **Other characters:** If a character cannot extend an active sequence and does not invoke a special handler, Unicorn commits the composition using the selected candidate, first candidate, or typed sequence, in that order. It then passes the key to macOS.
+A visible candidate panel gets keys first. You can select a candidate with Enter, `1` to `9`, or a click. [Panel selection inserts only the chosen candidate](docs/specs/activation.md#final-candidate-selection).
 
-See [the behavior specifications](docs/SPECIFICATION.md) for exact state transitions and edge cases.
+For keys that reach the engine during a composition:
+
+- **Enter:** Inserts the selected symbol or the typed sequence without adding a newline.
+- **`1` to `9`:** If the digit cannot extend the sequence, it selects the candidate at that position on the current page. If no candidate is there, the digit passes through to the app.
+- **Arrow keys:** Up and Down move by candidate. Left and Right move by page.
+- **Backspace:** Undoes the last saved step. When no undo history remains, it deletes raw input or ends the composition.
+- **Backslash (`\`):** If it cannot extend the sequence, it keeps the selected symbol in the composition and starts a new sequence. If no candidate is selected, it inserts the composition with a trailing `\`.
+- **Other characters:** If a character cannot extend the sequence, Unicorn inserts the best match or the typed sequence, then passes the key to the app. For example, Space can insert a symbol and still type a space.
+
+Outside a composition, keys other than `\` pass through to the app. See [Runtime Bounds](docs/specs/engine.md#runtime-bounds) for sequence, undo, and paging limits.
 
 ## Architecture
 
-Unicorn separates pure core logic from macOS framework code in three layers: `Engine` (deterministic state transitions and trie lookup), `EngineState` (derived composition and candidate presentation values), and `InputController` (`InputMethodKit` event and UI handling). See [Architecture](docs/SPECIFICATION.md#architecture) for the full definition.
+See the [architecture specification](docs/SPECIFICATION.md#architecture) for the boundary between the engine and the macOS framework.
 
 ## Building and Installation
 
@@ -28,8 +30,8 @@ Unicorn targets macOS 15.5. The published `v0.1.2` release contains an `arm64`-o
 ### Install the published archive
 
 1. Download `unicorn-macos.zip` and `checksum.txt` from [GitHub Releases](https://github.com/vic0103520/unicorn-macOS/releases).
-2. Extract `unicorn-macos.zip` into a directory (the archive also contains a `checksum.txt`, so keep the release asset separately when comparing).
-3. From the extracted directory, verify that the SHA256 digest matches the release `checksum.txt`:
+2. Extract `unicorn-macos.zip` into a separate directory. Keep the downloaded `checksum.txt` separate from the copy in the archive.
+3. From the extracted directory, run this command and compare the SHA-256 digest with the separately downloaded `checksum.txt`. Do not install if they differ.
 
    ```sh
    shasum -a 256 unicorn.app/Contents/MacOS/unicorn
@@ -37,14 +39,14 @@ Unicorn targets macOS 15.5. The published `v0.1.2` release contains an `arm64`-o
 
    `checksum.txt` covers only the main Unicorn executable, not `install.sh`, the rest of the app bundle, or the archive.
 
-4. Run the installer from the extracted directory only if you trust both the release source and the installer:
+4. Read [Security and Privacy](#security-and-privacy). Run the installer from the extracted directory only if you trust the download and the installer. A matching digest alone does not establish trust.
 
    ```sh
    sh install.sh
    ```
 
-5. Read the security notice and confirm only if you accept the risks.
-6. Check that Unicorn appears when you [add an input source](#enable-the-input-method). The installer message does not confirm installation.
+5. Read the security notice. Confirm only if you accept the risks and want the installer to remove macOS quarantine from the app.
+6. Even if the installer reports success, check that Unicorn appears when you [add an input source](#enable-the-input-method).
 
 ### Build and install from source
 
@@ -61,21 +63,15 @@ See [`Makefile`](Makefile) for build targets and options, and [`AGENTS.md`](AGEN
 1. Open **System Settings** > **Keyboard**.
 2. Under **Text Input**, click **Edit**, then click **+**.
 3. Search for **Unicorn** and click **Add**.
+4. Select **Unicorn** from the input menu in the menu bar.
 
 ## Security and Privacy
 
-Builds produced by [`Makefile`](Makefile) and the published `v0.1.2` archive are ad-hoc signed and not notarized by Apple, so macOS may display security warnings or block execution. Consider these risks before installing:
+An input method can read keystrokes that apps send to it. This can include private text or passwords in unprotected fields. An untrusted input method could record or send that text.
 
-1. **Full keystroke access:** An input method can observe every keystroke across applications, including passwords and private data.
-2. **No Apple notarization:** Apple has not scanned the binary for malware, and an ad-hoc signature does not verify the developer's identity.
-3. **Tampering risk:** A macOS "damaged" warning can indicate quarantine or a modified download.
-4. **Data exfiltration risk:** Any untrusted input method could transmit captured input.
+The `v0.1.2` app and the default source build use ad-hoc signatures. These signatures do not verify the developer's identity. Apple has not notarized the apps. A macOS "damaged" warning can indicate quarantine or a modified download. If macOS blocks the app, leave it blocked unless you trust the download independently of the checksum match.
 
-The source is available in this [GitHub repository](https://github.com/vic0103520/unicorn-macOS). Checked-in entitlements do not request network access, and the current Swift source contains no network code.
-
-`install.sh` displays the binary's SHA256 digest and asks for confirmation. If you confirm, it attempts to remove `com.apple.quarantine`, copy `unicorn.app` to `~/Library/Input Methods/`, and register it with Launch Services. Printing the digest locally does not verify integrity on its own; compare it against `checksum.txt` downloaded from the release page. If macOS still blocks the app, leave it blocked unless you trust the download independently of the checksum match.
-
-See [Security and Distribution](docs/specs/security_and_distribution.md) for signing, installer, integrity, and release details.
+See [Security and Distribution](docs/specs/security_and_distribution.md) for entitlements, signing, and what the installer changes.
 
 ## Technical Documentation
 

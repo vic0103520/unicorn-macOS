@@ -1,6 +1,6 @@
 # UI Behavior and Presentation
 
-Pure methods on `EngineState` compute display values without calling macOS APIs. `InputController` applies those values to `IMKTextInput` and the global `IMKCandidates` panel initialized by `AppDelegate`. For each `.sync` action, it uses the state after the engine processes the entire event.
+`InputController` handles each `.sync` action using the state after the engine processes the entire event, not the state at the step that produced the action.
 
 ## Marked Text
 
@@ -11,16 +11,12 @@ Pure methods on `EngineState` compute display values without calling macOS APIs.
 
 ## Candidate Panel
 
-- `AppDelegate` creates `IMKServer` (`<bundleID>_Connection`) and a single-column scrolling `IMKCandidates` panel (`kIMKSingleColumnScrollingCandidatePanel`).
-- `EngineState.shouldShowCandidates()` returns `true` only when `active` is `true` and `candidateWindow.candidates` is nonempty.
-- On `.sync`, `InputController` calls `candidatesWindow?.update()` followed by `candidatesWindow?.show()` when `shouldShowCandidates()` is `true`; otherwise it calls `candidatesWindow?.hide()`.
-- `InputController.candidates(_:)` returns `engine?.state.candidates() ?? []`, exposing the full candidate list for the current trie node.
-- `CandidateWindow` tracks `selectedIndex`, `firstVisibleIndex`, and `pageSize` (9) for engine navigation and `1`–`9` selection. These values do not constrain how many rows `IMKCandidates` renders on screen.
+`AppDelegate` creates a single-column scrolling `IMKCandidates` panel. InputMethodKit sets the panel's layout; the [engine page size](engine.md#runtime-bounds) does not control it.
+
+On `.sync`, the controller updates and shows the panel if the engine is active and has candidates. Otherwise, it hides the panel. The `candidates(_:)` callback returns the full current candidate list, not just the engine's current page.
 
 ## Navigation and Selection
 
 - `.navigate(.up)` and `.navigate(.down)` call `candidatesWindow?.moveUp(nil)` and `candidatesWindow?.moveDown(nil)`.
-- `.navigate(.pageUp)` and `.navigate(.pageDown)` call `candidatesWindow?.moveLeft(nil)` and `candidatesWindow?.moveRight(nil)` (`InputMethodKit` maps left and right movement to page navigation in vertical panels).
-- When a navigation key reaches the engine, the engine and panel move their selections independently. Navigation does not emit `.sync` or send `selectedIndex` to `IMKCandidates`.
-- The panel uses the `candidateSelected(_:)` callback for [final candidate selection](activation.md#final-candidate-selection), including selection with Enter.
-- Processing priority, paging formulas, and `1`–`9` selection rules are defined in [Engine Logic and State Transitions](engine.md).
+- `.navigate(.pageUp)` and `.navigate(.pageDown)` call `candidatesWindow?.moveLeft(nil)` and `candidatesWindow?.moveRight(nil)`.
+- The controller does not send the engine's `selectedIndex` to the panel. It also does not update the engine when only the panel selection changes. See [Final Candidate Selection](activation.md#final-candidate-selection) for how the controller commits a panel selection.
