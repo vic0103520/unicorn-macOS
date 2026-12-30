@@ -1,49 +1,46 @@
 # Activation and Deactivation
 
+## Event Translation and Pass-through
+
+`InputMethodKit` sends key events to a visible candidate panel first. It sends unhandled events to the controller.
+
+`InputController.handle(_:client:)` handles events in this order:
+
+1. Returns `false` if the event is `nil`, the engine fails to load from `keymap.json`, or translation fails. `KeyCode(event:)` rejects events other than `keyDown`, events with Command or Control, and non-special keys without `event.characters`. Shift and Option do not prevent translation.
+2. Calls `Engine.processKey(keyCode:)` and returns `false` if the action list is empty.
+3. If the list is nonempty but `sender` does not conform to `IMKTextInput`, returns `true` without applying any actions.
+4. With an `IMKTextInput` client, applies all actions in order. If any action is `.reject`, returns `false` for the entire event, even if an action has already inserted text. Otherwise returns `true`.
+
 ## Activation
 
-Typing backslash (`\`) while the engine is inactive activates Unicorn composition. The engine starts with `\` in its `buffer`, the trie `path` at its root, an empty `candidateWindow`, and the prior inactive state in `history`. It returns `.sync`, which causes `InputController` to synchronize marked text and the candidate panel.
-
-## Pass-through Outside a Composition
-
-`InputController` translates macOS events into `KeyCode` values and executes the actions returned by the engine.
-
-- Events that cannot be translated, including non-key-down events and Command- or Control-modified key events, are not consumed.
-- While the engine is inactive, a translated key other than backslash produces no action and is not consumed.
-- An `.reject` action makes the controller return the original event to macOS. During invalid-input fallback, the engine can first return `.commit` and then `.reject`, so the resolved composition is inserted before macOS handles the triggering event.
-
-This behavior provides ABC-style pass-through whenever no Unicorn composition is `active`.
+While inactive, the engine starts a composition only on `.chars("\\")`. It puts the backslash in `buffer` without advancing the trie, saves the prior inactive state, and returns `[.sync]`. Other inputs leave the state unchanged and return `[]`.
 
 ## Commit and Deactivation
 
-Terminal engine commits reset the engine to an inactive state with an empty `buffer` and `committedPrefix`, a root-only trie `path`, an empty `candidateWindow`, and empty `history`.
+A terminal commit returns `.commit(text)` and restores the [inactive state](engine.md#state). See [Character Payloads](engine.md#character-payloads) for the rules that can commit during character processing.
 
 ### Enter
 
-Enter commits `committedPrefix` plus the selected candidate when one exists. If no candidate is selected and the `buffer` is nonempty, it commits `committedPrefix` plus the raw `buffer`. The current implementation consumes Enter and does not append a newline. Enter outside a composition produces no engine action; an `active` state with an empty `buffer` would return `.reject` without resetting.
+When Enter reaches the active engine, it commits `committedPrefix + selectedCandidate`, or `committedPrefix + buffer` if no candidate is selected. Neither commit inserts a newline. If there is no selected candidate and `buffer` is empty, Enter returns `[.reject]` without changing the state.
 
-### Numeric selection
+### Final Candidate Selection
 
-Trie continuation has priority over numeric selection. If a digit from `1` through `9` does not continue the current trie `path`, it commits the corresponding candidate in the engine's current nine-item page when that candidate exists. An out-of-range selection returns `.reject` and leaves the composition `active`.
+If the panel handles Enter, a digit selection, or a click, `InputMethodKit` calls `InputController.candidateSelected(_:)`. If a client is available, the controller inserts only the candidate string, hides the panel, and deactivates the engine. This discards any `committedPrefix` kept in the composition.
 
-### Mouse selection
+### Escape
 
-When `InputMethodKit` reports a clicked candidate, `InputController` inserts the clicked candidate string and then deactivates the engine. This `candidateSelected` callback does not use the engine's normal terminal-commit path.
-
-### Automatic transitions
-
-- Reaching a trie leaf with exactly one candidate commits that candidate automatically.
-- An unmatched non-backslash, non-selection character commits the selected candidate, first candidate, or raw `buffer` as the best available resolution. The triggering character is then rejected for normal macOS handling.
-- When backslash cannot continue the trie and a candidate is selected, the engine soft-commits that candidate into `committedPrefix`, resets the `buffer` to `\`, and keeps the composition `active`.
-- When backslash cannot continue the trie and no candidate is selected, the engine commits `committedPrefix` + `buffer` + `"\\"` and deactivates.
-- **Double backslash:** In the bundled keymap, backslash is a root child with one literal-backslash candidate. Two consecutive backslashes from an inactive state therefore reach that leaf and auto-commit one literal backslash. The engine's no-candidate fallback can produce different output for a keymap without that mapping.
+`KeyCode` has no Escape case. An Escape `keyDown` without Command or Control becomes `.chars` only if `event.characters` is not `nil`. It then follows the [character processing rules](engine.md#character-payloads).
 
 ## Backspace
 
-Backspace first restores the most recent `history` snapshot. If `history` is unavailable, it removes one buffered character and one trie-`path` step. That fallback deactivates when both the resulting `buffer` and existing `committedPrefix` are empty. Backspace with neither `history` nor buffered text also deactivates.
+During a composition, Backspace applies the first matching rule and returns `[.sync]`:
 
-`KeyCode` has no explicit Escape case. An Escape event that reaches the character path is therefore handled by the same trie or fallback rules as its translated characters.
+1. **Nonempty `history`:** Restores the latest snapshot and removes it from `history`. Restoring the pre-activation snapshot deactivates the composition.
+2. **Empty `history`, nonempty `buffer`:** Removes the last character from `buffer` and, when `path.count > 1`, removes the last node from `path`.
+   - If both the resulting `buffer` and `committedPrefix` are empty, resets to inactive.
+   - Otherwise, stays active, loads candidates from the new current node, and resets both candidate indices to `0`.
+3. **Empty `history`, empty `buffer`:** Resets to inactive.
 
 ## InputMethodKit Lifecycle
 
-When `InputMethodKit` deactivates the input-method server, `InputController.deactivateServer` resets the engine, hides the candidate panel, and forwards the lifecycle event to its superclass.
+When `InputMethodKit` calls `InputController.deactivateServer(_:)`, the controller resets the engine, hides the panel, and calls the superclass implementation.
