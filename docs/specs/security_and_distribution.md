@@ -68,7 +68,7 @@ Pull-request CI does not run `install.sh`, copy the app to `~/Library/Input Meth
 Tags matching `v*` or `test-*` trigger [`.github/workflows/release.yml`](../../.github/workflows/release.yml) on hosted macOS:
 
 1. **`release` job:** Runs `make build ARCH=universal`, copies `unicorn.app` and `install.sh` to `dist/`, writes the executable SHA256 to `dist/checksum.txt`, zips `dist/` into `unicorn-macos.zip`, and uploads `unicorn-macos.zip` and `checksum.txt` to a draft GitHub release.
-2. **`verify` job:** Downloads `unicorn-macos.zip`, adds `com.apple.quarantine` to `unicorn.app`, runs `install.sh` with `y`, and checks that `com.apple.quarantine` is absent from `~/Library/Input Methods/unicorn.app` (top-level `xattr` check).
-3. For `v*` tags on success, publishes the draft release. For `test-*` tags (`always()`), deletes the draft release and deletes the remote tag via `gh api`.
+2. **`verify` job:** Downloads `unicorn-macos.zip`, adds `com.apple.quarantine` to `unicorn.app`, and runs `install.sh` with `y`. The check fails if the `xattr` output for `~/Library/Input Methods/unicorn.app` lists `com.apple.quarantine`. It does not confirm that the app exists or that `xattr` succeeded.
+3. For `v*` tags, publishes the draft if the preceding steps succeed. For `test-*` tags, the `always()` cleanup step runs only if the `verify` job runs. It attempts to delete the draft release and the remote tag, and ignores errors from both commands.
 
 The `verify` job does not download `checksum.txt` or compare the executable's digest against it.

@@ -2,16 +2,12 @@
 
 ## Event Translation and Pass-through
 
-`InputController.handle(_:client:)` translates each `NSEvent` into a `KeyCode`, dispatches it to `Engine.processKey(keyCode:)`, and executes the returned `EngineAction` list in order.
+`InputController.handle(_:client:)` handles events in this order:
 
-- **Not consumed (`false`):**
-  - `engine` failed to load `keymap.json` from the bundle.
-  - `KeyCode(event:)` returns `nil`: non-`keyDown` events, events with Command or Control modifiers, or non-special keys whose `event.characters` is `nil`. (Shift and Option are allowed through.)
-  - `Engine` is inactive and receives any `KeyCode` other than `.chars("\\")`: `processKey` returns `[]` with no state change.
-  - The returned action list contains `.reject`. All actions in the list still run in order (for example, `.commit` followed by `.reject` inserts resolved text before returning the original event to macOS).
-- **Consumed (`true`):**
-  - Non-empty actions containing no `.reject`.
-  - If `sender` does not conform to `IMKTextInput` after `processKey` returns non-empty actions, the controller consumes the event without issuing UI updates.
+1. Returns `false` if the event is `nil`, the engine fails to load from `keymap.json`, or `KeyCode(event:)` returns `nil`. Translation rejects non-`keyDown` events, Command or Control modifiers, and non-special keys with no `event.characters`. Shift and Option do not prevent translation.
+2. Calls `Engine.processKey(keyCode:)` and returns `false` if the action list is empty. For example, an inactive engine returns `[]` with no state change for any `KeyCode` other than `.chars("\\")`.
+3. If the list is nonempty but `sender` does not conform to `IMKTextInput`, returns `true` without applying any actions.
+4. With an `IMKTextInput` client, applies all actions in order and returns `false` if any action is `.reject`, or `true` otherwise. For example, `.commit` followed by `.reject` inserts the resolved text before returning the original event to macOS.
 
 ## Activation
 

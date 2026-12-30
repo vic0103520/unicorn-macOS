@@ -11,7 +11,7 @@ Unicorn is a native macOS Unicode input method written in Swift with `InputMetho
 - **Left / Right:** Moves by candidate page.
 - **Backspace:** Undoes the previous composition step, or exits when nothing remains.
 - **Backslash (`\`):** When `\` cannot continue the sequence and a candidate is selected, keeps that symbol in the composition and starts a new `\` sequence. With the bundled keymap, `\\` from inactive inserts a literal `\` and exits.
-- **Other keys (such as Space):** Commits the selected candidate, first candidate, or typed text, then passes the triggering key to the host application.
+- **Other characters:** If a character cannot extend an active sequence and does not invoke a special handler, Unicorn commits the composition using the selected candidate, first candidate, or typed sequence, in that order. It then passes the key to macOS.
 
 See [the behavior specifications](docs/SPECIFICATION.md) for exact state transitions and edge cases.
 
@@ -27,11 +27,13 @@ Unicorn targets macOS 15.5. The published `v0.1.2` release contains an `arm64`-o
 
 1. Download `unicorn-macos.zip` and `checksum.txt` from [GitHub Releases](https://github.com/vic0103520/unicorn-macOS/releases).
 2. Extract `unicorn-macos.zip` into a directory (the archive also contains a `checksum.txt`, so keep the release asset separately when comparing).
-3. Verify the executable's SHA256 digest matches the release `checksum.txt`:
+3. From the extracted directory, verify that the SHA256 digest matches the release `checksum.txt`:
 
    ```sh
    shasum -a 256 unicorn.app/Contents/MacOS/unicorn
    ```
+
+   `checksum.txt` covers only the main Unicorn executable, not `install.sh`, the rest of the app bundle, or the archive.
 
 4. Run the installer from the extracted directory:
 
@@ -68,7 +70,7 @@ Builds produced by [`Makefile`](Makefile) and the published `v0.1.2` archive are
 
 The source is available in this [GitHub repository](https://github.com/vic0103520/unicorn-macOS). Checked-in entitlements do not request network access, and the current Swift source contains no network code.
 
-`install.sh` displays the binary's SHA256 digest and asks for confirmation before removing `com.apple.quarantine`, copying `unicorn.app` to `~/Library/Input Methods/`, and registering it with Launch Services. Printing the digest locally does not verify integrity on its own; compare it against `checksum.txt` downloaded from the release page. If macOS still blocks the app, authorize it through System Settings or Finder only after verifying the download.
+`install.sh` displays the binary's SHA256 digest and asks for confirmation before removing `com.apple.quarantine`, copying `unicorn.app` to `~/Library/Input Methods/`, and registering it with Launch Services. Printing the digest locally does not verify integrity on its own; compare it against `checksum.txt` downloaded from the release page. If macOS still blocks the app, leave it blocked unless you trust the download independently of the checksum match.
 
 See [Security and Distribution](docs/specs/security_and_distribution.md) for signing, installer, integrity, and release details.
 

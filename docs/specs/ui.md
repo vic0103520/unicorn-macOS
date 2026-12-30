@@ -5,7 +5,7 @@ Pure methods on `EngineState` compute display values without calling macOS APIs.
 ## Marked Text
 
 - `EngineState.compositionText()` returns `committedPrefix + buffer`.
-- `EngineState.selectionRange()` returns `NSRange(location: compositionText().count, length: 0)` (cursor at the end of the composition).
+- `EngineState.selectionRange()` returns `NSRange(location: compositionText().count, length: 0)`. It uses the Swift character count without converting it to the UTF-16 offset that Cocoa expects.
 - On `.sync`, `InputController` calls `IMKTextInput.setMarkedText(_:selectionRange:replacementRange:)` with `compositionText()`, `selectionRange()`, and `NSRange(location: NSNotFound, length: NSNotFound)`. No attributed-string styling (underline, color, etc.) is applied; visual rendering is left to the host application and `InputMethodKit`.
 - On `.commit(text)`, `InputController` calls `IMKTextInput.insertText(_:replacementRange:)` with `NSRange(location: NSNotFound, length: NSNotFound)` and hides the candidate panel.
 
