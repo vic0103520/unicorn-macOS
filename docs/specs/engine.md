@@ -68,7 +68,7 @@ For each character while active, rules run in this order:
 3. **Numeric selection:** Runs only if trie continuation did not match and the character is an ASCII digit `1`–`9`.
 4. **Invalid-input fallback:** Runs for any remaining character.
 
-Because trie continuation runs first, a `"\\"` or digit `1`–`9` that exists as a child of `currentNode` extends the sequence instead of triggering its special handler.
+A backslash or digit `1`–`9` follows a matching trie child instead of its special handler only while the buffer has fewer than 50 characters.
 
 ### Backslash Handling
 

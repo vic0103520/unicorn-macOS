@@ -8,7 +8,7 @@ A visible candidate panel gets keys first. The rules below apply to keys that re
 
 - **Start a composition:** Type `\` while inactive. The sequence appears as marked text. Some sequences insert a symbol immediately. The panel opens when candidates remain available for selection. Outside a composition, other keys pass through to macOS.
 - **Enter:** During a composition, commits it using the selected candidate or the typed sequence without inserting a newline. If the panel handles Enter instead, Unicorn inserts only the candidate chosen in the panel.
-- **1–9:** Selects and commits that candidate on the current nine-item page when the digit does not continue the sequence.
+- **1–9:** If the digit cannot continue the sequence, it commits the candidate at that position on the current nine-item page. If no candidate is there, the digit passes through and the composition stays active.
 - **Up / Down:** Moves candidate selection by one item.
 - **Left / Right:** Moves by candidate page.
 - **Backspace:** Undoes the previous composition step, or exits when nothing remains.

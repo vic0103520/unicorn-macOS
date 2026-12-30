@@ -1,6 +1,6 @@
 # UI Behavior and Presentation
 
-Pure methods on `EngineState` compute display values without calling macOS APIs. `InputController` applies those values to `IMKTextInput` and the global `IMKCandidates` panel initialized by `AppDelegate`.
+Pure methods on `EngineState` compute display values without calling macOS APIs. `InputController` applies those values to `IMKTextInput` and the global `IMKCandidates` panel initialized by `AppDelegate`. For each `.sync` action, it uses the state after the engine processes the entire event.
 
 ## Marked Text
 
