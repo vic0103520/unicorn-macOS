@@ -71,4 +71,4 @@ Tags matching `v*` or `test-*` trigger [`.github/workflows/release.yml`](../../.
 2. **`verify` job:** Downloads `unicorn-macos.zip`, adds `com.apple.quarantine` to `unicorn.app`, and runs `install.sh` with `y`. The check fails if the `xattr` output for `~/Library/Input Methods/unicorn.app` lists `com.apple.quarantine`. It does not confirm that the app exists or that `xattr` succeeded.
 3. For `v*` tags, publishes the draft if the preceding steps succeed. For `test-*` tags, the `always()` cleanup step runs only if the `verify` job runs. It attempts to delete the draft release and the remote tag, and ignores errors from both commands.
 
-The `verify` job does not download `checksum.txt` or compare the executable's digest against it.
+The `verify` job extracts the bundled `checksum.txt`. It does not download the standalone asset or compare the executable's digest with either copy.

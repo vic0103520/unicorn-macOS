@@ -4,10 +4,10 @@ Unicorn is a native macOS Unicode input method written in Swift with `InputMetho
 
 ## Features and Usage
 
-A visible candidate panel gets keys first. The rules below apply to keys that reach the engine, except where noted.
+A visible candidate panel gets keys first. It can use Enter or `1`–`9` to insert just the chosen candidate. These rules apply to keys that reach the engine:
 
 - **Start a composition:** Type `\` while inactive. The sequence appears as marked text. Some sequences insert a symbol immediately. The panel opens when candidates remain available for selection. Outside a composition, other keys pass through to macOS.
-- **Enter:** During a composition, commits it using the selected candidate or the typed sequence without inserting a newline. If the panel handles Enter instead, Unicorn inserts only the candidate chosen in the panel.
+- **Enter:** During a composition, commits it using the selected candidate or the typed sequence without inserting a newline.
 - **1–9:** If the digit cannot continue the sequence, it commits the candidate at that position on the current nine-item page. If no candidate is there, the digit passes through and the composition stays active.
 - **Up / Down:** Moves candidate selection by one item.
 - **Left / Right:** Moves by candidate page.

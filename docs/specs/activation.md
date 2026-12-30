@@ -42,11 +42,11 @@ Character processing determines whether an input commits, stays active, or falls
 
 ### Final Candidate Selection
 
-When the panel finalizes a candidate, such as after Enter or a click, `InputMethodKit` calls `InputController.candidateSelected(_:)`. If a client is available, the controller inserts the candidate string without `committedPrefix`, hides the panel, and deactivates the engine.
+When the panel handles a selection with `1`–`9`, Enter, or a click, `InputMethodKit` calls `InputController.candidateSelected(_:)`. If a client is available, the controller inserts the candidate string without `committedPrefix`, hides the panel, and deactivates the engine.
 
 ### Escape
 
-`KeyCode` has no Escape case. An Escape key event enters `.chars` with its translated characters and follows the character processing rules in [Engine Logic and State Transitions](engine.md#character-payloads).
+`KeyCode` has no Escape case. An Escape `keyDown` without Command or Control becomes `.chars` only if `event.characters` is not `nil`. It then follows the [character processing rules](engine.md#character-payloads).
 
 ## Backspace
 
