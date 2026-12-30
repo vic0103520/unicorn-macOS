@@ -1,99 +1,105 @@
 # Engine Logic and State Transitions
 
-`Engine` is Unicorn's deterministic state-transition core. The public `processKey` method applies a normalized `KeyCode` to the current state and returns ordered `EngineAction` intents for the framework shell.
+`Engine` is Unicorn's deterministic state machine. `processKey(keyCode:)` guards inactive input, delegates active input to the pure `reduce(state:keyCode:)` function, stores the next `EngineState`, and returns ordered `EngineAction` values.
 
-## Normalized Inputs and Outcomes
+## Inputs, Actions, and Trie
 
-`KeyCode` is the engine's normalized input model. It represents directional keys, Backspace, Enter, or a `.chars` string payload.
-
-`EngineAction` is an ordered outcome that the framework shell applies:
-
-- `.sync` requests marked-text and candidate-panel synchronization after state changes.
-- `.navigate` requests candidate movement.
-- `.commit` provides final text to insert.
-- `.reject` returns the original key event to macOS.
-
-`Trie` is the immutable symbol-lookup tree decoded from [`keymap.json`](../../unicorn/keymap.json); each node contains character children and optional candidates.
+- **`KeyCode`:** Normalized input produced from `NSEvent`: `.up` (126), `.down` (125), `.left` (123), `.right` (124), `.backspace` (51), `.enter` (Return 36 or keypad Enter 76), or `.chars(String)`.
+- **`EngineAction`:** Ordered intents executed by `InputController`:
+  - `.sync` — update marked text and candidate-panel visibility from `EngineState`.
+  - `.navigate(CandidateNavigation)` — move candidate selection (`.up`, `.down`, `.pageUp`, `.pageDown`).
+  - `.commit(String)` — insert final text and hide the candidate panel.
+  - `.reject` — return the original event to macOS.
+- **`Trie`:** Immutable lookup tree decoded from [`unicorn/keymap.json`](../../unicorn/keymap.json). Each JSON node maps `">>"` to `candidates: [String]?` and single-character keys to `children: [Character: Trie]`; multi-character keys other than `">>"` are ignored.
 
 ## State
 
-`EngineState` contains the complete logical composition state:
+`EngineState` holds the complete composition state:
 
-- **`path`:** The trie nodes traversed after activation. The first element is the trie root; the activation backslash is stored in the `buffer` but does not advance the trie `path`.
-- **`buffer`:** Raw text entered for the current segment, including its leading backslash.
-- **`committedPrefix`:** Candidate text accumulated by soft commits during the current marked-text session.
-- **`active`:** Whether Unicorn is capturing a composition.
-- **`candidateWindow`:** The candidate list, selected index, first visible index, and page size.
-- **`history`:** Prior `EngineState` snapshots used by Backspace. Each stored snapshot has its own `history` cleared to avoid recursive growth.
+- **`path`:** Traversed `Trie` nodes starting with `[root]`. Activation puts `"\\"` in `buffer` without advancing `path`.
+- **`buffer`:** Raw text for the current segment, including its leading `"\\"`.
+- **`committedPrefix`:** Symbols accumulated by soft commits during the current composition.
+- **`active`:** Whether Unicorn is capturing input.
+- **`candidateWindow`:** Current `candidates`, `selectedIndex`, `firstVisibleIndex`, and `pageSize` (9).
+- **`history`:** Prior `EngineState` snapshots for Backspace undo. Each stored snapshot has its own `history` cleared to prevent recursive growth.
 
-A terminal commit or explicit deactivation replaces this state with an inactive, empty state rooted at the trie root.
+Terminal commits and `deactivate()` replace state with an inactive state (`path: [root]`, `buffer: ""`, `committedPrefix: ""`, `active: false`, `candidateWindow: .empty()`, `history: []`).
 
 ## Processing Order
 
-When `processKey` receives input while inactive, only a character payload consisting of a single backslash proceeds to the reducer. Other normalized keys return no actions.
+While inactive, `processKey` passes only `.chars("\\")` to `reduce`; all other `KeyCode` values return `[]`.
 
-For `active` input, the reducer applies the rules below in order. The diagram summarizes character processing; the prose that follows is authoritative for state details and edge cases.
+While active, `reduce` dispatches by `KeyCode`. Character payloads follow the decision tree below:
 
 ```mermaid
 flowchart TD
-  LEG["Prefix = symbols kept by earlier soft commits<br/>Buffer = raw text in the current segment<br/>Return key = application handles the original key"]
-  LEG ~~~ A
-  A["Typed character"] --> B{"Trie child exists<br/>and buffer is under 50?"}
-  B -- Yes --> C{"Leaf with exactly<br/>one candidate?"}
-  C -- Yes --> D["Insert prefix + candidate; finish"]
-  C -- No --> E["Update path, buffer, and candidates; continue"]
-  B -- No --> F{"Backslash?"}
+  A["Character in .chars"] --> B{"Trie child exists and<br/>buffer.count < 50?"}
+  B -- Yes --> C{"No children and<br/>exactly 1 candidate?"}
+  C -- Yes --> D["Commit committedPrefix + candidate;<br/>reset"]
+  C -- No --> E["Push history; advance path/buffer,<br/>update candidateWindow; .sync"]
+  B -- No --> F{"Character is backslash?"}
   F -- Yes --> G{"Candidate selected?"}
-  G -- Yes --> H["Append candidate to prefix;<br/>start new backslash segment"]
-  G -- No --> I["Insert prefix + buffer + backslash; finish"]
-  F -- No --> J{"Digit 1 to 9?"}
-  J -- Yes --> K{"Candidate exists at<br/>that page-relative index?"}
-  K -- Yes --> L["Insert prefix + candidate; finish"]
-  K -- No --> M["Keep state; return digit"]
-  J -- No --> N["Insert prefix + selected, first, or raw text;<br/>return original key"]
-  classDef legend fill:transparent,stroke:transparent,color:#57606a
-  class LEG legend
+  G -- Yes --> H["Push history; append to committedPrefix,<br/>reset path/window, buffer = backslash; .sync"]
+  G -- No --> I["Commit committedPrefix + buffer + backslash;<br/>reset"]
+  F -- No --> J{"ASCII digit 1-9?"}
+  J -- Yes --> K{"Candidate at<br/>firstVisibleIndex + digit - 1?"}
+  K -- Yes --> L["Commit committedPrefix + candidate;<br/>reset"]
+  K -- No --> M["Keep state; .reject"]
+  J -- No --> N["Commit committedPrefix + (selected ?? first ?? buffer),<br/>then .reject; reset"]
 ```
 
-### Navigation and controls
+### Navigation and Controls
 
-- Up and Down update the selected candidate by one position and return `.navigate`.
-- Left and Right update the engine's nine-item paging state and return `.navigate(.pageUp)` or `.navigate(.pageDown)`.
-- Navigation changes `candidateWindow` but does not create a `history` snapshot.
-- Enter and Backspace use the commit and undo rules in [Activation and Deactivation](activation.md).
+- **Up / Down:** Move `selectedIndex` by one within `0..<candidates.count`, shifting `firstVisibleIndex` when needed to keep `selectedIndex` inside `[firstVisibleIndex, firstVisibleIndex + pageSize)`. Return `[.navigate(.up)]` or `[.navigate(.down)]`.
+- **Left / Right:** Move `firstVisibleIndex` by `pageSize` (9) and update `selectedIndex`. Page down selects the new `firstVisibleIndex`, or clamps to the last candidate with `firstVisibleIndex = max(0, count - pageSize)`. Page up floors `firstVisibleIndex` at `0` and preserves `selectedIndex - firstVisibleIndex`, except that when `selectedIndex < pageSize` and the new `firstVisibleIndex` is `0`, `selectedIndex` becomes `0` (clamped to `count - 1`). Return `[.navigate(.pageUp)]` or `[.navigate(.pageDown)]`. (On an empty candidate list, Up/Down leave state unchanged while Left/Right set `selectedIndex` to `-1`, leaving no candidate selected.)
+- Navigation updates `candidateWindow` without pushing a `history` snapshot.
+- **Enter** and **Backspace** follow the rules in [Activation and Deactivation](activation.md).
 
-### Character payloads
+### Character Payloads
 
-A `.chars` payload is reduced one character at a time. For each character:
+`.chars(string)` reduces one character at a time, threading state and concatenating returned actions. If an earlier character deactivates the engine, a subsequent character in the same payload sees the inactive state (only `"\\"` re-activates; any other character returns `.reject`).
 
-1. **Trie continuation:** The engine first attempts to follow a child of the current trie node, but only while the existing `buffer` contains fewer than 50 characters.
-2. A successful non-auto-committing step appends the node and character, rebuilds the candidate state from that node, records the preceding state in `history`, and returns `.sync`.
-3. A reached leaf commits automatically only when it has exactly one candidate. A terminal leaf with multiple candidates remains `active` through the step in rule 2 so the user can select a candidate.
-4. If trie continuation fails, backslash handling runs next, followed by numeric selection, then invalid-input fallback.
+For each character while active, rules run in this order:
 
-Because trie continuation runs first, a backslash or digit that is a valid child of the current node extends the sequence instead of invoking its special handler.
+1. **Trie continuation:** Requires `buffer.count < 50` and a matching child on `currentNode`.
+   - If the child has no children and `candidates?.count == 1`, resets state and returns `[.commit(committedPrefix + candidate)]`.
+   - Otherwise, appends the child to `path` and the character to `buffer`, builds a new `CandidateWindow(candidates: nextNode.candidates ?? [], selectedIndex: 0, firstVisibleIndex: 0, pageSize: 9)`, pushes the prior state to `history`, and returns `[.sync]`. A leaf with multiple candidates stays active here for selection.
+2. **Backslash handling:** Runs only if trie continuation did not match and the character is `"\\"`.
+3. **Numeric selection:** Runs only if trie continuation did not match and the character is an ASCII digit `1`–`9`.
+4. **Invalid-input fallback:** Runs for any remaining character.
 
-### Soft commit and backslash fallback
+Because trie continuation runs first, a `"\\"` or digit `1`–`9` that exists as a child of `currentNode` extends the sequence instead of triggering its special handler.
 
-When trie continuation fails for backslash:
+### Backslash Handling
 
-- A selected candidate is appended to `committedPrefix`; the `path` and `candidateWindow` reset, the `buffer` becomes `\`, the preceding state is recorded in `history`, and the engine returns `.sync` while remaining `active`.
-- Without a selected candidate, the engine commits `committedPrefix` + `buffer` + `"\\"` and resets. The triggering backslash is part of the committed text and is not rejected.
+When trie continuation fails for `"\\"`:
 
-### Numeric selection
+- **Candidate selected (soft commit):** Appends `selectedCandidate` to `committedPrefix`, resets `path` to `[root]` and `candidateWindow` to empty, sets `buffer` to `"\\"`, keeps `active = true`, pushes the prior state to `history`, and returns `[.sync]`.
+- **No candidate selected (hard commit):** Resets state and returns `[.commit(committedPrefix + buffer + "\\")]`. The backslash is included in the committed text and not rejected.
 
-When trie continuation fails for a digit from `1` through `9`, the engine adds the digit's zero-based offset to `firstVisibleIndex`. A valid resulting candidate commits immediately. An invalid index returns `.reject` without resetting the state.
+### Numeric Selection
 
-### Invalid-input fallback
+When trie continuation fails for a digit `d` in `1...9`, the engine computes `index = firstVisibleIndex + d - 1`:
 
-For any remaining character, the engine chooses the selected candidate, then the first candidate, then the raw `buffer`. It returns `.commit` with `committedPrefix` plus that resolution, followed by `.reject`, in that order, and resets its state. `InputController` inserts the resolution and returns the original event to macOS.
+- If `candidates.indices.contains(index)`, resets state and returns `[.commit(committedPrefix + candidates[index])]`.
+- Otherwise, leaves state unchanged and returns `[.reject]`.
 
-## History and Backspace
+### Invalid-Input Fallback
 
-The `history` stack is capped at 100 snapshots. Activation, successful trie steps that do not auto-commit, and successful soft commits add snapshots. Leaf auto-commits, navigation, terminal commits, rejected numeric selections, and invalid-input fallback do not add snapshots.
+For any remaining non-continuing character:
 
-Backspace pops the newest snapshot and retains the remaining `history`. If no snapshot is available, it manually removes the last `buffer` character and, when possible, the last trie-`path` node. See [Activation and Deactivation](activation.md#backspace) for the deactivation conditions.
+- Selects `selectedCandidate ?? candidates.first ?? buffer`.
+- Resets state and returns `[.commit(committedPrefix + resolution), .reject]`.
+
+## History
+
+- **Depth cap:** `MAX_HISTORY_DEPTH = 100`. Pushing past 100 drops the oldest snapshot.
+- **Snapshots pushed on:** activation, non-auto-committing trie step, and soft commit.
+- **No snapshot pushed on:** navigation, single-candidate leaf auto-commit, terminal commit, rejected digit, invalid-input fallback, and `deactivate()`.
+- Backspace restore and fallback deactivation rules are defined in [Activation and Deactivation](activation.md#backspace).
 
 ## Runtime Bounds
 
-The current `buffer` limit is 50 characters, including the activation backslash. A trie step is allowed only while the existing `buffer` contains fewer than 50 characters. Once the `buffer` has reached 50, the next character cannot extend the trie and instead follows the backslash, digit, or invalid-input fallback path described above.
+- **`MAX_BUFFER_LENGTH = 50`:** Maximum `buffer` length, including the leading `"\\"`. Trie continuation checks `buffer.count < 50`; once `buffer` reaches 50 characters, the next character cannot extend the trie and enters backslash handling, numeric selection, or invalid-input fallback.
+- **`MAX_HISTORY_DEPTH = 100`:** Maximum snapshots retained in `history`.
+- **`pageSize = 9`:** Candidate page size used for Left/Right paging and `1`–`9` selection.

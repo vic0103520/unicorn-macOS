@@ -1,56 +1,74 @@
 # Security and Distribution
 
-This document is the canonical owner for technical security, signing, installer, integrity, and distribution behavior. The [README](../../README.md#security-and-privacy) retains the essential user-facing disclosure.
+This document specifies Unicorn's entitlements, signing configuration, published artifact evidence, installer behavior, and CI/release workflows. User-facing risk disclosures are in [Security and Privacy](../../README.md#security-and-privacy).
 
-## App Entitlements and Network Behavior
+## Entitlements and Network Behavior
 
-The app is sandboxed and declares a temporary Mach registration exception for its `InputMethodKit` connection. Its entitlements do not request network client or server access. The current Swift source contains no network client implementation.
+Checked-in [`unicorn/unicorn.entitlements`](../../unicorn/unicorn.entitlements) enables App Sandbox (`com.apple.security.app-sandbox = true`) and grants one temporary exception: `com.apple.security.temporary-exception.mach-register.global-name` for `$(PRODUCT_BUNDLE_IDENTIFIER)_Connection` (the `IMKServer` connection).
 
-These facts describe the checked-in app. They do not remove the inherent risk of granting an input method access to typed text or establish trust in a downloaded binary.
+- Entitlements do not request network client or server access.
+- Checked-in Swift source under `unicorn/` and `UnicornCore/` contains no network APIs.
 
-## Signing and Published Artifact Evidence
+These properties apply to the checked-in source, not automatically to a downloaded binary, and do not remove the inherent keystroke-access risk of an input method.
 
-The documented `make build` command overrides Xcode's signing identity with `-`, producing an ad-hoc signature. The tagged-release workflow uses `make build ARCH=universal` to build both supported slices.
+## Signing and Distribution
 
-The published v0.1.2 artifact provides a concrete snapshot of current distribution behavior:
+### Repository Configuration
 
-- its executable is a thin arm64 Mach-O binary;
-- its generated property list declares macOS 15.5 as the minimum system version;
-- `codesign` reports an ad-hoc signature with no team identifier; and
-- the SHA256 digest of its executable matches the release's `checksum.txt` asset.
+- [`unicorn.xcodeproj/project.pbxproj`](../../unicorn.xcodeproj/project.pbxproj) sets `MACOSX_DEPLOYMENT_TARGET = 15.5`, `CODE_SIGN_STYLE = Automatic`, and `CODE_SIGN_IDENTITY[sdk=macosx*] = "Apple Development"` for the `unicorn` target.
+- [`Makefile`](../../Makefile) (`make build`) overrides Xcode signing with `CODE_SIGN_IDENTITY="-"`, `CODE_SIGNING_REQUIRED=YES`, and `CODE_SIGNING_ALLOWED=YES`, producing an ad-hoc signature.
+- `make build` targets the host architecture by default (`ARCH=arm64|x86_64|universal`); `make install` and [`.github/workflows/release.yml`](../../.github/workflows/release.yml) pass `ARCH=universal` (`arm64` and `x86_64`).
+- Downloaded archives may receive `com.apple.quarantine`. An ad-hoc signature provides neither Apple notarization nor a verified developer identity, so macOS may display security warnings or block execution.
 
-These are claims about v0.1.2, not promises that later release artifacts have the same architecture or compatibility.
+### Published `v0.1.2` Artifact
 
-Downloaded applications may receive the `com.apple.quarantine` attribute. An ad-hoc signature does not provide Apple notarization or verified developer identity and does not prevent macOS security warnings.
+The latest published GitHub release (`v0.1.2`) was built before universal builds were added to the release workflow. Direct inspection of its assets establishes the following for `v0.1.2` only:
+
+- Release assets are `unicorn-macos.zip` (containing `unicorn.app`, `install.sh`, and `checksum.txt`) and standalone `checksum.txt`.
+- `unicorn.app/Contents/MacOS/unicorn` is a thin `arm64` Mach-O binary and does not run on Intel Macs.
+- `unicorn.app/Contents/Info.plist` declares `LSMinimumSystemVersion = 15.5`.
+- `codesign --verify --deep --strict` passes; `codesign -dvvv` reports `Signature=adhoc` and `TeamIdentifier=not set`.
+- The executable's SHA256 digest matches the release's `checksum.txt` asset. (The `v0.1.2` release notes text prints a literal `$(cat dist/checksum.txt)`; use the `checksum.txt` asset.)
+
+Universal release packaging from the current `release.yml` has not yet been verified on a published release.
 
 ## Installer Behavior
 
-The release archive includes [`install.sh`](../../install.sh). Before changing the system, the script:
+Release archives include [`install.sh`](../../install.sh). Before modifying the system, the script:
 
-1. checks that `unicorn.app` is beside the script;
-2. presents keylogging, notarization, tampering, and data-exfiltration risk disclosures;
-3. displays the SHA256 digest of the app's main executable when present; and
-4. requests explicit `y` or `yes` confirmation, defaulting to cancellation.
+1. Exits with status `1` if `unicorn.app` is not beside `install.sh`.
+2. Prints disclosures covering keystroke access, lack of Apple notarization, tampering/corruption warnings, and data exfiltration.
+3. Prints the SHA256 digest of `unicorn.app/Contents/MacOS/unicorn` when present (or prints a warning if missing).
+4. Prompts for confirmation (`y` or `yes`, case-insensitive); any other input exits with status `0` and makes no changes.
 
-After confirmation, the script recursively removes `com.apple.quarantine` from the bundled app, replaces `~/Library/Input Methods/unicorn.app`, registers it with Launch Services, and terminates matching Unicorn processes. Displaying a digest is not independent integrity verification; users must compare it with a checksum obtained from a trusted source.
+After confirmation, the script:
+
+1. Recursively removes `com.apple.quarantine` from the bundled `unicorn.app` (`xattr -rd`).
+2. Replaces `~/Library/Input Methods/unicorn.app`.
+3. Registers the installed app with Launch Services (`lsregister -f`).
+4. Terminates matching `unicorn.app` processes (`pkill -f unicorn.app || true`).
+
+Printing the digest locally is not independent verification; compare it against `checksum.txt` obtained from the release.
 
 ## Automation
 
-### Pull-request CI
+### Pull-Request CI
 
-For pull requests targeting `main`, [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs independent lint, tests with coverage collection, and Release bundle verification jobs on hosted macOS. AddressSanitizer and UndefinedBehaviorSanitizer run after the normal tests pass. Coverage rendering is diagnostic and does not determine whether tests pass.
+For pull requests targeting `main`, [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs four jobs on hosted macOS:
 
-Pull-request CI does not run the installer, copy Unicorn into Input Methods, explicitly register it, activate it, or launch it. Xcode's incidental build-product registration is confined to the disposable runner and discarded when the runner is torn down.
+1. **`lint`:** Installs pinned SwiftLint (SHA256-verified) and runs `make lint`.
+2. **`native-tests-and-coverage`:** Runs `make _test` (hostless `UnicornCoreTests` with coverage). Summary rendering and `.xcresult` upload are diagnostic (`continue-on-error: true`) and do not affect job status.
+3. **`sanitizer-verification`:** Runs after `native-tests-and-coverage` passes, executing `make _test` with AddressSanitizer and UndefinedBehaviorSanitizer.
+4. **`release-cross-architecture`:** Runs `make build CONFIG=Release ARCH=universal`, verifies required bundle files and `Info.plist` metadata against Release build settings, and runs `codesign --verify --deep --strict` asserting `Signature=adhoc` and `TeamIdentifier=not set`.
 
-### Tagged releases
+Pull-request CI does not run `install.sh`, copy the app to `~/Library/Input Methods/`, explicitly register it, activate it, or launch it. Xcode's automatic build-product registration stays within the ephemeral runner. Cross-architecture compilation does not establish runtime compatibility on Intel Macs or older macOS versions.
 
-Tags matching `v*` or `test-*` trigger [`.github/workflows/release.yml`](../../.github/workflows/release.yml). The workflow:
+### Tagged Releases
 
-1. builds with `make build ARCH=universal`;
-2. packages the app, installer, and executable checksum in `unicorn-macos.zip`;
-3. uploads the archive and `checksum.txt` to a draft GitHub release;
-4. downloads the archive in a separate job, adds a quarantine attribute, runs the bundled installer with confirmation, and verifies that quarantine is absent from the installed app;
-5. publishes a successful `v*` draft; or
-6. deletes a `test-*` release and remote test tag after verification runs.
+Tags matching `v*` or `test-*` trigger [`.github/workflows/release.yml`](../../.github/workflows/release.yml) on hosted macOS:
 
-This verifies packaging, installation, and quarantine removal on the GitHub-hosted macOS runner. It does not compare the downloaded executable against `checksum.txt` in the verification job.
+1. **`release` job:** Runs `make build ARCH=universal`, copies `unicorn.app` and `install.sh` to `dist/`, writes the executable SHA256 to `dist/checksum.txt`, zips `dist/` into `unicorn-macos.zip`, and uploads `unicorn-macos.zip` and `checksum.txt` to a draft GitHub release.
+2. **`verify` job:** Downloads `unicorn-macos.zip`, adds `com.apple.quarantine` to `unicorn.app`, runs `install.sh` with `y`, and checks that `com.apple.quarantine` is absent from `~/Library/Input Methods/unicorn.app` (top-level `xattr` check).
+3. For `v*` tags on success, publishes the draft release. For `test-*` tags (`always()`), deletes the draft release and deletes the remote tag via `gh api`.
+
+The `verify` job does not download `checksum.txt` or compare the executable's digest against it.
